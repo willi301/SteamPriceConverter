@@ -81,3 +81,45 @@ button {
 button:hover {
   background: #8ed0fa;
 }
+
+.cart-regional-prices {
+  margin-top: 12px;
+}
+
+.cart-regional-prices p {
+  margin: 5px 0;
+  font-size: 13px;
+}
+
+.cart-totals {
+  margin-top: 32px;
+  padding: 24px;
+  background: #243447;
+  border-radius: 8px;
+}
+
+.cart-totals h2 {
+  color: white;
+  margin-top: 0;
+}
+
+.cart-totals div {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid #3a5066;
+}
+
+.cart-totals strong {
+  color: #66c0f4;
+}
+
+.cart-totals p {
+  color: #8f98a0;
+  font-size: 12px;
+  margin-bottom: 0;
+}
+
+.cart-error {
+  color: #ff6b6b;
+}

@@ -42,7 +42,7 @@ const extensionApi = (globalThis as typeof globalThis & {
       onMessage: {
         addListener(
           listener: (
-            message: PriceMessage,
+            message: ExtensionMessage,
             sender: unknown,
             sendResponse: (response: unknown) => void
           ) => boolean | void
