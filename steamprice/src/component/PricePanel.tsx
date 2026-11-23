@@ -11,30 +11,81 @@ interface Props {
 }
 
 export default function PricePanel({ appId }: Props) {
+  const [cartTotalUSD, setCartTotalUSD] = useState(0);
+  const [cartTotalLoading, setCartTotalLoading] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [addingToCart, setAddingToCart] = useState(false);
-  const [cartMessage, setCartMessage] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] =
     useState<RegionalPricesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadCart() {
-      try {
-        const cart = await getCart();
-        setCartCount(cart.items.length);
-      } catch (error) {
-        console.error("Failed to load cart:", error);
-      }
-    }
+  async function loadCartSummary() {
+    setCartTotalLoading(true);
 
-    loadCart();
+    try {
+      const cart = await getCart();
+
+      setCartCount(cart.items.length);
+
+      const extensionApi = (
+        globalThis as typeof globalThis & {
+          chrome?: {
+            runtime?: {
+              sendMessage: <T>(message: unknown) => Promise<T>;
+            };
+          };
+        }
+      ).chrome;
+
+      if (!extensionApi?.runtime?.sendMessage) {
+        throw new Error("Extension runtime unavailable.");
+      }
+
+      const results = await Promise.all(
+        cart.items.map(async (item) => {
+          try {
+            return await extensionApi.runtime!.sendMessage<RegionalPricesResponse>({
+              type: "GET_REGIONAL_PRICES",
+              appId: item.appId,
+            });
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      const total = results.reduce((sum, result) => {
+        if (!result || result.error) return sum;
+
+        const usPrice = result.prices.find(
+          (price) => price.region.countryCode === "us"
+        );
+
+        if (!usPrice?.available || usPrice.free || !usPrice.price) {
+          return sum;
+        }
+
+        return sum + usPrice.price.final / 100;
+      }, 0);
+
+      setCartTotalUSD(total);
+    } catch (error) {
+      console.error("Failed to calculate cart total:", error);
+    } finally {
+      setCartTotalLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadCartSummary();
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+
+    
 
     async function loadPrices() {
       setLoading(true);
@@ -89,32 +140,23 @@ export default function PricePanel({ appId }: Props) {
   }, [appId]);
 
   async function handleAddToCart() {
-    if (!data || !data.gameName || addingToCart) return;
+  if (!data || addingToCart) return;
 
-    setAddingToCart(true);
-    setCartMessage("");
+  setAddingToCart(true);
 
-    try {
-      const cart = await addToCart(appId, data.gameName);
+  try {
+    const updatedCart = await addToCart(appId, data.gameName);
 
-      setCartCount(cart.items.length);
+    // Refresh the cart count and total immediately.
+    setCartCount(updatedCart.items.length);
+    await loadCartSummary();
 
-      const alreadyAdded = cart.items.filter(
-        (item) => item.appId === appId
-      ).length > 0;
-
-      setCartMessage(
-        alreadyAdded
-          ? "Game is in your cart!"
-          : "Added to cart!"
-      );
-    } catch (error) {
-      console.error("Failed to add game:", error);
-      setCartMessage("Could not add game.");
-    } finally {
-      setAddingToCart(false);
-    }
+  } catch (error) {
+    console.error("Failed to add game:", error);
+  } finally {
+    setAddingToCart(false);
   }
+}
 
   return (
     <section className="sp-panel">
@@ -207,10 +249,16 @@ export default function PricePanel({ appId }: Props) {
             <span className="sp-cart-count">
               Cart: {cartCount} games
             </span>
+            <div className="sp-cart-total">
+              <span>Cart total (US prices)</span>
 
-            {cartMessage && (
-              <p className="sp-message">{cartMessage}</p>
-            )}
+              <strong>
+                {cartTotalLoading
+                  ? "Calculating..."
+                  : `$${cartTotalUSD.toFixed(2)} USD`}
+              </strong>
+            </div>
+            
             <button
               className="sp-view-cart-button"
               onClick={() => {

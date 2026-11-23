@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   getCart,
   removeFromCart,
-  clearCart
+  clearCart,
 } from "../services/cartService";
 
 import type { ShoppingCart, CartItem } from "../types/cart";
@@ -23,6 +23,7 @@ export default function CartPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Fetch the latest prices for every game in the cart.
   async function refreshPrices(items: CartItem[]) {
     if (items.length === 0) {
       setPriceData({});
@@ -58,12 +59,15 @@ export default function CartPage() {
 
             return [item.appId, result] as const;
           } catch {
-            return [item.appId, {
-              appId: item.appId,
-              gameName: item.name,
-              prices: [],
-              error: "Could not retrieve prices."
-            }] as const;
+            return [
+              item.appId,
+              {
+                appId: item.appId,
+                gameName: item.name,
+                prices: [],
+                error: "Could not retrieve prices.",
+              },
+            ] as const;
           }
         })
       );
@@ -77,11 +81,14 @@ export default function CartPage() {
     }
   }
 
+  // Load saved cart when the page opens.
   useEffect(() => {
     async function loadCart() {
       try {
         const storedCart = await getCart();
+
         setCart(storedCart);
+
         await refreshPrices(storedCart.items);
       } catch (err) {
         console.error("Failed to load cart:", err);
@@ -94,6 +101,7 @@ export default function CartPage() {
     loadCart();
   }, []);
 
+  // Remove one game.
   async function handleRemove(appId: string) {
     try {
       const updatedCart = await removeFromCart(appId);
@@ -111,6 +119,7 @@ export default function CartPage() {
     }
   }
 
+  // Clear the entire cart.
   async function handleClearCart() {
     const confirmed = window.confirm(
       "Are you sure you want to clear your cart?"
@@ -133,32 +142,49 @@ export default function CartPage() {
     }
   }
 
-  // Calculate regional totals from the original Steam prices.
+  // Calculate the total in a particular region's native currency.
   function getRegionalTotal(countryCode: string) {
-    return cart.items.reduce(
-      (total, item) => {
-        const regionalPrice = priceData[item.appId]?.prices.find(
-          (price) => price.region.countryCode === countryCode
-        );
+    return cart.items.reduce((total, item) => {
+      const regionalPrice = priceData[item.appId]?.prices.find(
+        (price) => price.region.countryCode === countryCode
+      );
 
-        if (!regionalPrice || !regionalPrice.available) {
-          return total;
-        }
+      if (!regionalPrice || !regionalPrice.available) return total;
 
-        if (regionalPrice.free) {
-          return total;
-        }
+      if (regionalPrice.free) return total;
 
-        if (!regionalPrice.price) {
-          return total;
-        }
+      if (!regionalPrice.price) return total;
 
-        return total + regionalPrice.price.final / 100;
-      },
-      0
-    );
+      return total + regionalPrice.price.final / 100;
+    }, 0);
   }
 
+  // Calculate the estimated USD equivalent for a region.
+  function getRegionalUsdTotal(countryCode: string) {
+    return cart.items.reduce((total, item) => {
+      const regionalPrice = priceData[item.appId]?.prices.find(
+        (price) => price.region.countryCode === countryCode
+      );
+
+      if (!regionalPrice?.available || regionalPrice.free) {
+        return total;
+      }
+
+      return total + (regionalPrice.usdEquivalent ?? 0);
+    }, 0);
+  }
+
+  // Calculate an approximate effective exchange rate for the cart.
+  function getExchangeRate(countryCode: string) {
+    const localTotal = getRegionalTotal(countryCode);
+    const usdTotal = getRegionalUsdTotal(countryCode);
+
+    if (usdTotal === 0) return null;
+
+    return localTotal / usdTotal;
+  }
+
+  // Format prices using the correct currency.
   function formatCurrency(amount: number, currency: string) {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -214,6 +240,7 @@ export default function CartPage() {
               <article className="cart-item" key={item.appId}>
                 <div>
                   <h3>{item.name}</h3>
+
                   <p>Steam App ID: {item.appId}</p>
 
                   {!result && (
@@ -225,15 +252,14 @@ export default function CartPage() {
                   )}
 
                   {result?.error && (
-                    <p>{result.error}</p>
+                    <p className="cart-error">{result.error}</p>
                   )}
 
                   {result && (
                     <div className="cart-regional-prices">
                       {result.prices.map((price) => (
                         <p key={price.region.countryCode}>
-                          {price.region.flag}{" "}
-                          {price.region.countryName}:{" "}
+                          {price.region.flag} {price.region.countryName}:{" "}
                           {price.free
                             ? "Free"
                             : price.available && price.price
@@ -245,9 +271,7 @@ export default function CartPage() {
                   )}
                 </div>
 
-                <button
-                  onClick={() => handleRemove(item.appId)}
-                >
+                <button onClick={() => handleRemove(item.appId)}>
                   Remove
                 </button>
               </article>
@@ -259,6 +283,7 @@ export default function CartPage() {
           <section className="cart-totals">
             <h2>Regional Totals</h2>
 
+            {/* United States */}
             <div>
               <span>🇺🇸 United States</span>
               <strong>
@@ -266,6 +291,7 @@ export default function CartPage() {
               </strong>
             </div>
 
+            {/* Indonesia */}
             <div>
               <span>🇮🇩 Indonesia</span>
               <strong>
@@ -273,6 +299,18 @@ export default function CartPage() {
               </strong>
             </div>
 
+            <p className="cart-usd-equivalent">
+              ≈ {formatCurrency(getRegionalUsdTotal("id"), "USD")}
+            </p>
+
+            {getExchangeRate("id") !== null && (
+              <p className="cart-exchange-rate">
+                Approx. rate: 1 USD ≈{" "}
+                {formatCurrency(getExchangeRate("id")!, "IDR")}
+              </p>
+            )}
+
+            {/* Germany */}
             <div>
               <span>🇩🇪 Germany</span>
               <strong>
@@ -280,8 +318,20 @@ export default function CartPage() {
               </strong>
             </div>
 
+            <p className="cart-usd-equivalent">
+              ≈ {formatCurrency(getRegionalUsdTotal("de"), "USD")}
+            </p>
+
+            {getExchangeRate("de") !== null && (
+              <p className="cart-exchange-rate">
+                Approx. rate: 1 USD ≈{" "}
+                {formatCurrency(getExchangeRate("de")!, "EUR")}
+              </p>
+            )}
+
             <p>
-              Unavailable games are excluded from regional totals.
+              USD equivalents are estimates based on exchange rates.
+              Unavailable games are excluded from totals.
             </p>
           </section>
         )}
