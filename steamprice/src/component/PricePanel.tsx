@@ -21,6 +21,9 @@ export default function PricePanel({ appId }: Props) {
     useState<RegionalPricesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // const [cartTotalIDR, setCartTotalIDR] = useState(0);
+  const [cartTotalIDRUSD, setCartTotalIDRUSD] = useState(0);
+
   async function loadCartSummary() {
     setCartTotalLoading(true);
 
@@ -56,23 +59,38 @@ export default function PricePanel({ appId }: Props) {
         })
       );
 
-      const total = results.reduce((sum, result) => {
-        if (!result || result.error) return sum;
+      let usTotal = 0;
+      let idrTotal = 0;
+      let idrUsdTotal = 0;
 
+      results.forEach((result) => {
+        if (!result || result.error) return;
+
+        // US total
         const usPrice = result.prices.find(
           (price) => price.region.countryCode === "us"
         );
 
-        if (!usPrice?.available || usPrice.free || !usPrice.price) {
-          return sum;
+        if (usPrice?.available && !usPrice.free && usPrice.price) {
+          usTotal += usPrice.price.final / 100;
         }
 
-        return sum + usPrice.price.final / 100;
-      }, 0);
+        // Indonesia total and USD conversion
+        const idrPrice = result.prices.find(
+          (price) => price.region.countryCode === "id"
+        );
 
-      setCartTotalUSD(total);
+        if (idrPrice?.available && !idrPrice.free && idrPrice.price) {
+          idrTotal += idrPrice.price.final / 100;
+          idrUsdTotal += idrPrice.usdEquivalent ?? 0;
+        }
+      });
+
+      setCartTotalUSD(usTotal);
+      // setCartTotalIDR(idrTotal);
+      setCartTotalIDRUSD(idrUsdTotal);
     } catch (error) {
-      console.error("Failed to calculate cart total:", error);
+      console.error("Failed to load cart summary:", error);
     } finally {
       setCartTotalLoading(false);
     }
@@ -237,7 +255,9 @@ export default function PricePanel({ appId }: Props) {
             </>
           )}
 
+          
           <div className="sp-cart-section">
+            {/* Add to Cart button */}
             <button
               className="sp-cart-button"
               onClick={handleAddToCart}
@@ -246,19 +266,31 @@ export default function PricePanel({ appId }: Props) {
               {addingToCart ? "Adding..." : "Add to Cart"}
             </button>
 
+            {/* Cart count */}
             <span className="sp-cart-count">
               Cart: {cartCount} games
             </span>
-            <div className="sp-cart-total">
-              <span>Cart total (US prices)</span>
 
-              <strong>
-                {cartTotalLoading
-                  ? "Calculating..."
-                  : `$${cartTotalUSD.toFixed(2)} USD`}
-              </strong>
+            {/* Compact regional cart totals */}
+            <div className="sp-cart-total">
+              <div className="sp-cart-total-row">
+                <span>🇺🇸 US</span>
+                <strong>
+                  {cartTotalLoading ? "..." : `$${cartTotalUSD.toFixed(2)} USD`}
+                </strong>
+              </div>
+
+              <div className="sp-cart-total-row">
+                <span>🇮🇩 ID equivalent</span>
+                <strong>
+                  {cartTotalLoading
+                    ? "..."
+                    : `≈ $${cartTotalIDRUSD.toFixed(2)} USD`}
+                </strong>
+              </div>
             </div>
-            
+
+            {/* View Cart button */}
             <button
               className="sp-view-cart-button"
               onClick={() => {
@@ -273,13 +305,14 @@ export default function PricePanel({ appId }: Props) {
                 ).chrome;
 
                 extensionApi.runtime.sendMessage({
-                  type: "OPEN_CART"
+                  type: "OPEN_CART",
                 });
               }}
             >
               View Cart ({cartCount})
             </button>
           </div>
+
         </div>
       )}
     </section>
